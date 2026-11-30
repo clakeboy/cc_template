@@ -17,6 +17,8 @@
 
 .idea
 .vscode
+.openidea
+.trae
 node_modules
 dist
 build
