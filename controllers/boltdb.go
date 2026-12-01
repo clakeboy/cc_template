@@ -973,11 +973,30 @@ func mapRowsToUtils(rows []map[string]any) []utils.M {
 	for _, row := range rows {
 		item := utils.M{}
 		for key, value := range row {
-			item[key] = value
+			item[key] = decodeJSONBytes(value)
 		}
 		list = append(list, item)
 	}
 	return list
+}
+
+// decodeJSONBytes 还原 SQL 投影返回的 JSON 字节。
+// schema 中自定义结构体类型（如 common.ApplicantData）无法被 SQL 层识别，
+// 投影时字段值会以 []byte 返回，直接输出会被编码成 base64 字符串。
+func decodeJSONBytes(value any) any {
+	raw, ok := value.([]byte)
+	if !ok {
+		return value
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || (trimmed[0] != '{' && trimmed[0] != '[') {
+		return value
+	}
+	var decoded any
+	if err := json.Unmarshal(trimmed, &decoded); err != nil {
+		return value
+	}
+	return decoded
 }
 
 func headersFromRows(list []utils.M, fallback HeaderList) HeaderList {
