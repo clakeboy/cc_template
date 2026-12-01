@@ -745,6 +745,11 @@ func updateSchemaTableData(db *storm.DB, ref tableRef, id int, raw []byte) error
 		if !ok {
 			continue
 		}
+		// 前端会把空值以 null 提交；storm-rev SQL 无法把 nil 写入 int/string 等类型的字段，
+		// 跳过 null 字段，保持数据库中的原值不变。
+		if value == nil {
+			continue
+		}
 		name, err := sqlIdent(columnSQLName(column))
 		if err != nil {
 			return err
