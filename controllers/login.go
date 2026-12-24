@@ -88,13 +88,14 @@ func (l *LoginController) ActionChangePassword(args []byte) error {
 	if err != nil {
 		return err
 	}
-	model := models.NewAccountModel(nil)
-	orgData, err := model.GetById(params.Id)
-	if err != nil {
-		return err
+	acc, err := components.AuthAccount(l.c)
+	if err != nil || (params.Id != 0 && params.Id != acc.Id) {
+		return fmt.Errorf("只能修改自己的密码")
 	}
-	orgData.Passwd = utils.EncodeMD5(params.Password)
-	return model.Update(orgData)
+	if params.Password == "" {
+		return fmt.Errorf("密码不能为空")
+	}
+	return models.NewAccountModel(nil).UpdateField(acc, "Passwd", utils.EncodeMD5(params.Password))
 }
 
 var captchaChars = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -198,18 +199,21 @@ func (l *LoginController) ActionCheckCaptcha(args []byte) (utils.M, error) {
 
 // 获取用户菜单
 func (l *LoginController) ActionAuthMenu() ([]*models.MenuData, error) {
-	Account, err := components.AuthAccount(l.c)
+	group, err := manageGroup(l.c)
 	if err != nil {
 		return nil, err
 	}
+	return l.groupMenu(group)
+}
 
-	groupModel := models.NewGroupModel(nil)
-	group, err := groupModel.GetById(Account.GroupId)
-	if err != nil {
-		return nil, fmt.Errorf("用户组不存在,%v", err)
+// 按组编号隔离菜单缓存，空菜单不返回其他组的页面。
+func (l *LoginController) groupMenu(group *models.GroupData) ([]*models.MenuData, error) {
+	if len(group.MenuList) == 0 && group.Id != models.AdminGroupID {
+		return []*models.MenuData{}, nil
 	}
+	key := "grp_" + strconv.Itoa(group.Id)
 	var list []*models.MenuData
-	menuObj, err := common.MemCache.Get("grp_" + group.Name)
+	menuObj, err := common.MemCache.Get(key)
 	if err != nil {
 		menuModel := models.NewMenuModel(nil)
 		list, err = menuModel.GetByParentId(0, group.MenuList)
@@ -219,7 +223,7 @@ func (l *LoginController) ActionAuthMenu() ([]*models.MenuData, error) {
 		for _, v := range list {
 			v.Children, _ = menuModel.GetByParentId(v.Id, group.MenuList)
 		}
-		common.MemCache.Set("grp_"+group.Name, list, -1)
+		common.MemCache.Set(key, list, -1)
 	} else {
 		list = menuObj.([]*models.MenuData)
 	}

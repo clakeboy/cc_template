@@ -1,6 +1,7 @@
 package router
 
 import (
+	"cc_template/controllers"
 	"cc_template/middles"
 	"embed"
 	"fmt"
@@ -71,6 +72,10 @@ func (h *HttpServer) Init() {
 	//POST服务接收
 	h.server.POST("/serv/:controller/:action", func(c *gin.Context) {
 		components.Cross(c, h.isCross, c.Request.Header.Get("Origin"))
+		controllers.RequirePermission(c)
+		if c.IsAborted() {
+			return
+		}
 		controller := GetController(c.Param("controller"), c)
 		if controller == nil {
 			fmt.Println("not found conntroller")
@@ -79,9 +84,11 @@ func (h *HttpServer) Init() {
 		components.CallAction(controller, c)
 	})
 	//GET服务
-	h.server.GET("/front/:controller/:action", func(c *gin.Context) {
+	h.server.GET("/front/:controller/:action", controllers.RequirePermission, func(c *gin.Context) {
 		controller := GetController(c.Param("controller"), c)
-		components.CallActionGet(controller, c)
+		if controller != nil {
+			components.CallActionGet(controller, c)
+		}
 	})
 
 	////静态文件访问

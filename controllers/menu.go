@@ -21,6 +21,9 @@ type MenuController struct {
 
 func NewMenuController(c *gin.Context) *MenuController {
 	user := AuthAccountLogin(c)
+	if user == nil || user.Manage != 1 {
+		return nil
+	}
 	return &MenuController{c: c, acc: user}
 }
 
@@ -218,7 +221,6 @@ func (m *MenuController) ActionReloadSetup(args []byte) error {
 		grpData.ModifiedDate = time.Now().Unix()
 		grpData.ModifiedBy = m.acc.Name
 		_ = grpModel.Save(&grpData)
-		common.MemCache.Delete("grp_" + grpData.Name)
 	} else {
 		fmt.Printf("ActionReloadSetup: get admin group failed: %v\n", err)
 	}

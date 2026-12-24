@@ -59,6 +59,7 @@ yarn go-run   # 启动后端（等价于在根目录 go run ./main.go --debug --
 3. `router/path.go`：在 `GetController` 的 `switch` 中注册控制器名称。
 4. `controllers/setup/menu.json`：如为后台新增菜单，补充菜单项（`link` 指向前端页面路径）。
 5. `frontend/`：新增对应页面（见第 5 节）。
+6. 按第 4.7 节同步权限目录、页面依赖和操作入口，用非 1 号组的后台账号验证授权与拒绝两种结果。
 
 ### 4.2 控制器与接口
 
@@ -91,7 +92,7 @@ yarn go-run   # 启动后端（等价于在根目录 go run ./main.go --debug --
   }
   ```
 
-  所有后台管理接口都要校验登录与管理员身份，不能信任前端传入的用户身份。需要按用户组菜单控制的功能，结合 `GroupData.MenuList` 与 `/serv/login/auth_menu` 的权限模型实现。
+  所有后台管理接口都要校验登录与管理员身份，不能信任前端传入的用户身份。后台业务接口还须通过 `RequirePermission` 校验用户组方法权限，接入步骤见第 4.7 节。
 
 ### 4.3 模型与数据库
 
@@ -157,6 +158,51 @@ yarn go-run   # 启动后端（等价于在根目录 go run ./main.go --debug --
 - 新增全局中间件在 `router/httpserver.go` 的 `Init` 中注册；注意不要破坏已有 Cookie、静态缓存和跨域逻辑。
 - 菜单权限变更后需清理 `common.MemCache` 中的 `grp_*` 缓存（参考 `deleteMenuCache`）。
 
+### 4.7 用户组权限接入与更新（新增或修改后台功能时必查）
+
+用户组编辑页通过 `/serv/login/access` 获取后端方法目录，结合 `frontend/src/common/Permission.ts` 中的页面和功能定义生成选项。数据库中的 `GroupData.MenuList`、`Actions`、`Features` 保存各组的授权结果。新增选项无需手改数据库，也无需在 `manage/group/Permissions.tsx` 中逐项添加复选框。
+
+#### 新增订单模块示例
+
+1. **注册 Controller**：在 `router/path.go` 的 `GetController` 添加 `case "order"`，返回 `controllers.NewOrderController(c)`。同时在 `controllers/permission.go` 的 `buildCatalog()` 类型表添加 `"order": (*OrderController)(nil),`。两处名称必须一致。漏登记目录会导致接口被拒绝，即使是 1 号组也无法调用。
+2. **新增 Action**：已登记的 Controller 会在后端启动时通过反射收集 `ActionXxx` 方法。例如 `ActionQuery`、`ActionExportFile` 自动生成 `order/query`、`order/export_file`。只新增方法时，重新构建并重启后端、刷新权限页即可看到接口。业务接口不得加入跳过用户组校验的 `sessionActions`。GET 下载方法须无参数、无返回值。
+3. **接入页面**：新增 `frontend/src/manage/order/List.tsx`，菜单 `link` 使用 `/order/list`。更新 `controllers/setup/menu.json` 供新安装使用。已有部署通过“系统菜单管理”补充菜单，避免用“重载初始菜单”覆盖已有配置。
+4. **登记前端权限**：在 `frontend/src/common/Permission.ts` 的三个现有对象中分别加入以下条目。
+
+   ```ts
+   // controllerLabels 中的控制器显示名
+   order: '订单管理',
+
+   // pageActions 中的页面路径和打开页面必需的接口
+   '/order/list': ['order/query'],
+
+   // features 中的功能标识、显示名及全部依赖接口
+   'order.edit': ['修改订单', 'order/find', 'order/save'],
+   'order.export': ['导出订单', 'order/export_file'],
+   ```
+
+   功能标识以控制器名加点开头，接口使用 `控制器/方法`，不带 `/serv/` 或 `/front/`。页面路径与菜单保持一致，不含查询参数。漏配 `pageActions` 时，前端只按菜单判断该页面。当前“查看列表”按控制器汇总所有页面依赖，需要精细授权时逐个勾选方法。
+
+5. **控制操作入口**：在页面组件顶层调用 `useCan()`，同时覆盖按钮、右键菜单、快捷键、拖放等入口。例如在订单列表组件中使用以下写法。
+
+   ```tsx
+   import { useCan } from '../../common/Permission'
+
+   // 在组件函数内获取权限判断函数
+   const can = useCan()
+
+   // 在返回的 JSX 中控制导出按钮
+   {can('order.export') && <Button onClick={exportOrders}>导出订单</Button>}
+   ```
+
+   `useCan` 同时检查功能标识和依赖接口。若新增与修改共用 `order/save`，两个按钮可分别隐藏，但接口授权仍然共享。需要在后端分别限制时，拆分 Action 或在服务端按操作校验权限。
+
+#### 发布和验收
+
+- **已有用户组**：在“用户组管理 → 修改”选择菜单、列表接口和功能。勾选功能会补齐依赖接口，取消功能会保留接口。撤权时检查具体方法和 `order/*`。整组控制器授权自动覆盖未来新增的方法，不会自动勾选新页面功能。
+- **改名或删除**：同步检查路由、目录、前端依赖、调用点及已有组授权。旧接口标识可能导致保存用户组失败，变更前先迁移或清除旧授权。
+- **验证**：运行 `go build ./...`、`go test ./router -run TestGroupPermissions -count=1` 和前端 `yarn build`。用 `Manage == 1` 且不属于 1 号组的账号验证菜单、直接访问页面和按钮。只授予列表权限时，应能查询且不能导出，直接请求未授权业务接口应返回 403。再验证授权后可用、撤权后下一次请求被拒绝。刷新页面检查前端变化。
+
 ## 5. 前端开发规范
 
 ### 5.1 目录与页面路由
@@ -174,7 +220,7 @@ yarn go-run   # 启动后端（等价于在根目录 go run ./main.go --debug --
   H5 通过 `GetApp` 按同样规则匹配 `src/app/**/*.tsx`。
 
 - 页面 props 由框架传入 `setTitle`、`query`、`user` 等（`Loader` 透传）；进入页面时调用 `props.setTitle?.(页面标题)`，参考 `manage/account/List.tsx`。
-- 业务菜单数据来自后端 `/serv/login/auth_menu`，由 `controllers/setup/menu.json` 初始化；`components/Left.tsx` 中的 `menu` 数组只是接口失败时的兜底，不要把新业务菜单只写在这里。
+- 后台由 `components/App.tsx` 调用 `/serv/login/access` 获取菜单和权限，过滤后传给 `components/Left.tsx`。菜单由 `controllers/setup/menu.json` 初始化，页面权限按第 4.7 节接入。
 
 ### 5.2 请求与数据类型
 

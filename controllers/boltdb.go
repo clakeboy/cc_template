@@ -128,6 +128,12 @@ type BoltdbManageController struct {
 }
 
 func NewBoltdbManageController(c *gin.Context) *BoltdbManageController {
+	if c != nil {
+		acc := AuthAccountLogin(c)
+		if acc == nil || acc.Manage != 1 {
+			return nil
+		}
+	}
 	return &BoltdbManageController{c: c}
 }
 

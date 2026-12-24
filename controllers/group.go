@@ -1,9 +1,9 @@
 package controllers
 
 import (
-	"cc_template/common"
 	"cc_template/models"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -57,6 +57,17 @@ func (g *GroupController) ActionSave(args []byte) error {
 	if err != nil {
 		return err
 	}
+	if params.Data == nil || params.Data.Name == "" {
+		return fmt.Errorf("请填写分组名")
+	}
+	for _, key := range params.Data.Actions {
+		if !validAction(key) {
+			return fmt.Errorf("无效接口权限 %s", key)
+		}
+	}
+	if err := checkScope(g.c, params.Data); err != nil {
+		return err
+	}
 	model := models.NewGroupModel(nil)
 
 	if params.Data.Id == 0 {
@@ -69,13 +80,20 @@ func (g *GroupController) ActionSave(args []byte) error {
 	if err != nil {
 		return err
 	}
-	orgData.Name = params.Data.Name
+	if err := checkScope(g.c, orgData); err != nil {
+		return err
+	}
+	if orgData.Id != models.AdminGroupID {
+		orgData.Actions = params.Data.Actions
+		orgData.Features = params.Data.Features
+		orgData.Name = params.Data.Name
+	}
 	orgData.MenuList = params.Data.MenuList
 	orgData.ModifiedBy = g.acc.Name
 	orgData.ModifiedDate = time.Now().Unix()
 	err = model.Save(orgData)
 	if err == nil {
-		common.MemCache.Delete("grp_" + orgData.Name)
+		deleteMenuCache()
 	}
 	return err
 }

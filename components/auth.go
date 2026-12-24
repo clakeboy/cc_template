@@ -11,6 +11,9 @@ import (
 var CookieName = "gb_acc"
 
 func AuthAccount(c *gin.Context) (*models.AccountData, error) {
+	if cached, ok := c.Get("currentAccount"); ok {
+		return cached.(*models.AccountData), nil
+	}
 	cookie := c.MustGet("cookie").(*httputils.HttpCookie)
 	acc, err := cookie.Get(CookieName)
 
@@ -24,5 +27,9 @@ func AuthAccount(c *gin.Context) (*models.AccountData, error) {
 	}
 
 	model := models.NewAccountModel(nil)
-	return model.GetById(id)
+	account, err := model.GetById(id)
+	if err == nil {
+		c.Set("currentAccount", account)
+	}
+	return account, err
 }
