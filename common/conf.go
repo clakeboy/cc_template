@@ -15,6 +15,7 @@ type Config struct {
 	BDB       *BoltDBConfig    `json:"boltdb" yaml:"boltdb"`
 	Cookie    *CookieConfig    `json:"cookie" yaml:"cookie"`
 	HttpProxy *HttpProxyConfig `json:"http_proxy" yaml:"http_proxy"`
+	// Mongo     *mongodb.Config  `json:"mongo" yaml:"mongo"`
 }
 
 // SystemConfig HTTP及系统配置
